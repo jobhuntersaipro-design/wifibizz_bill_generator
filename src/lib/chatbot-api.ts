@@ -5,6 +5,8 @@ import { phoneVariants } from "@/lib/whatsapp-inbox";
 import { MAX_DOCS, STATUS_LABELS, type OrderDocument } from "@/lib/order-types";
 import { nextOrderReference } from "@/lib/order-history";
 import { uploadToR2 } from "@/lib/r2";
+import { parseMykad } from "@/lib/mykad";
+import { parseMalaysianAddress } from "@/lib/malaysia-address";
 
 /**
  * The API that aichatbot.bizzflow.top calls (src/lib/bizzflow.ts in that repo).
@@ -80,9 +82,38 @@ export async function orderEntryAccounts() {
 
 type Outcome<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
-/** A draft in that account with the customer's name and number. */
+/** An optional text field from the request, trimmed and capped. Pure. */
+function text(v: unknown, max: number): string {
+  return typeof v === "string" ? v.trim().slice(0, max) : "";
+}
+
+/**
+ * The customer details the chatbot read from the chat. Every field is optional:
+ * the agent checks and completes the draft in Order Entry. Pure.
+ */
+export function chatDraftDetails(i: Record<string, unknown>) {
+  const idNumber = text(i.idNumber, 20).replace(/[\s-]/g, "").toUpperCase();
+  const email = text(i.email, 200).toLowerCase();
+  const street = text(i.address, 500).toUpperCase();
+  const mykad = parseMykad(idNumber);
+  const place = street ? parseMalaysianAddress(street) : {};
+  const notes = [text(i.package, 300) && `Package: ${text(i.package, 300)}`, text(i.installDate, 60) && `Preferred date: ${text(i.installDate, 60)}`];
+  return {
+    idNumber,
+    email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null,
+    street: street || null,
+    postcode: place.postcode ?? null,
+    city: place.city ?? null,
+    state: place.state ?? null,
+    gender: mykad?.gender ?? null,
+    birthday: mykad?.birthday ?? null,
+    notes: notes.filter(Boolean).join(". "),
+  };
+}
+
+/** A draft in that account with the customer's name, number and any details read from the chat. */
 export async function createChatDraft(input: unknown): Promise<Outcome<{ id: string; reference: string | null; email: string }>> {
-  const i = (input ?? {}) as { accountId?: unknown; waId?: unknown; name?: unknown };
+  const i = (input ?? {}) as Record<string, unknown>;
   const accountId = typeof i.accountId === "string" ? i.accountId : "";
   const waId = typeof i.waId === "string" ? i.waId : "";
   const name = typeof i.name === "string" ? i.name.trim().toUpperCase().slice(0, 200) : "";
@@ -91,6 +122,7 @@ export async function createChatDraft(input: unknown): Promise<Outcome<{ id: str
     ? await prisma.user.findUnique({ where: { id: accountId }, select: { id: true, email: true, orderEntryEnabled: true } })
     : null;
   if (!target?.orderEntryEnabled) return { ok: false, status: 400, error: "That account does not have Order Entry." };
+  const { notes, ...details } = chatDraftDetails(i);
 
   const order = await prisma.order.create({
     data: {
@@ -98,11 +130,11 @@ export async function createChatDraft(input: unknown): Promise<Outcome<{ id: str
       status: "draft",
       reference: await nextOrderReference(),
       idType: "MyKad",
-      idNumber: "",
+      ...details,
       fullName: name,
       mobilePrefix: waId.startsWith("60") ? "60" : "",
       mobile: waId.startsWith("60") ? waId.slice(2) : waId,
-      remarks: `From WhatsApp +${waId}`,
+      remarks: notes ? `From WhatsApp +${waId}. ${notes}` : `From WhatsApp +${waId}`,
       documents: [],
     },
     select: { id: true, reference: true },
