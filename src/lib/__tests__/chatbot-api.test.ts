@@ -78,3 +78,36 @@ describe("attachChatDocument", () => {
     expect(docs[0].key).toMatch(/^orders\/u1\/60123456789_whatsapp_1-[0-9a-f]{6}\/whatsapp_1\.png$/);
   });
 });
+
+describe("createChatDraft details from the chat", () => {
+  it("fills IC, gender, birthday, email, address parts and remarks", async () => {
+    userFind.mockResolvedValueOnce({ id: "u1", email: "a@b.c", orderEntryEnabled: true });
+    const res = await createChatDraft({
+      accountId: "u1",
+      waId: "60123456789",
+      name: "Ali",
+      idNumber: "900101-14-5677",
+      email: "Ali@Mail.com",
+      address: "12 Jalan Ampang 50450 Kuala Lumpur",
+      package: "500Mbps RM169 + TV 55",
+      installDate: "next Saturday",
+    });
+    expect(res.ok).toBe(true);
+    const data = (orderCreate.mock.calls[0][0] as { data: Record<string, unknown> }).data;
+    expect(data).toMatchObject({
+      idNumber: "900101145677",
+      gender: "Male",
+      birthday: "01-01-1990",
+      email: "ali@mail.com",
+      street: "12 JALAN AMPANG 50450 KUALA LUMPUR",
+      postcode: "50450",
+      remarks: "From WhatsApp +60123456789. Package: 500Mbps RM169 + TV 55. Preferred date: next Saturday",
+    });
+  });
+  it("keeps the old shape when the chat gave no details", async () => {
+    userFind.mockResolvedValueOnce({ id: "u1", email: "a@b.c", orderEntryEnabled: true });
+    await createChatDraft({ accountId: "u1", waId: "60123456789", name: "Ali", email: "not-an-email" });
+    const data = (orderCreate.mock.calls[0][0] as { data: Record<string, unknown> }).data;
+    expect(data).toMatchObject({ idNumber: "", email: null, street: null, gender: null, remarks: "From WhatsApp +60123456789" });
+  });
+});
