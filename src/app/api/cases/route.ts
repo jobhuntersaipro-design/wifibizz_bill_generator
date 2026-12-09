@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { decodeStringFields } from "@/lib/html-entities";
 import { auth } from "@/auth";
 import { neon } from "@neondatabase/serverless";
 import { prisma } from "@/lib/prisma";
@@ -106,8 +107,9 @@ export async function GET(request: Request) {
     `;
 
     // Strip any HTML tags from status values (legacy data may contain raw HTML)
+    // Rows crawled before the crawl decoded entities still hold `&quot;` etc.
     const cleanRows = rows.map((row: Record<string, unknown>) => ({
-      ...row,
+      ...decodeStringFields(row),
       status: typeof row.status === "string"
         ? row.status.replace(/<[^>]*>/g, "").trim()
         : row.status,

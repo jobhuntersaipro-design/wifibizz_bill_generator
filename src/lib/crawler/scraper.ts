@@ -1,4 +1,5 @@
 import * as cheerio from "cheerio";
+import { decodeStringFields } from "../html-entities";
 import type { CaseData } from "./db";
 
 // Regular agents live on wifibizz.com (the admin portal admin.wifibizz.com only
@@ -437,7 +438,9 @@ export function extractCases(records: Record<string, unknown>[], baseUrl: string
     const rawStatus = (r.status as string) || "";
     const statusText = cheerio.load(rawStatus).root().text().trim() || rawStatus.replace(/<[^>]*>/g, "").trim();
 
-    return {
+    // The list API HTML-escapes its text (`TV 55&quot;`, `YA&#039;ASAK`).
+    // Store the real characters, so every document prints them.
+    return decodeStringFields({
       case_no: caseNo,
       case_url: caseUrl,
       full_name: (r.customer_name as string) || "",
@@ -465,7 +468,7 @@ export function extractCases(records: Record<string, unknown>[], baseUrl: string
       agent_remark: (r.agent_remark as string) || "",
       status: statusText,
       case_created_at: (r.created_at as string) || "",
-    };
+    });
   });
 }
 

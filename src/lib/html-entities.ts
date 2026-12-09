@@ -47,3 +47,15 @@ export function decodeHtmlEntities(input: string): string {
 export function decodeCustomerName(value: string | null | undefined): string {
   return decodeHtmlEntities(value ?? "").trim();
 }
+
+/**
+ * Every string value of a row decoded. For data read straight from the
+ * portal or from rows stored before the crawl decoded them.
+ */
+export function decodeStringFields<T extends Record<string, unknown>>(row: T): T {
+  const out: Record<string, unknown> = { ...row };
+  for (const [key, value] of Object.entries(out)) {
+    if (typeof value === "string") out[key] = decodeHtmlEntities(value);
+  }
+  return out as T;
+}
