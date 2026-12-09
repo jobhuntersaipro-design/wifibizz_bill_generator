@@ -4,7 +4,7 @@
 // Conversation Chat and the business Bizz Chat; the two buttons stay, and `variant`
 // now only decides what field 3 prints and the PNG's filename.
 
-import { decodeCustomerName } from "./html-entities";
+import { decodeCustomerName, decodeHtmlEntities } from "./html-entities";
 import { formatPhone } from "./order-types";
 import { resolveBizzChatFields } from "./case-kind";
 import { formatFee } from "./plan-offer";
@@ -42,7 +42,8 @@ export function formatCustomerName(name: string | null | undefined): string {
 }
 
 /** Drops the bundled hardware: "Unifi Home 500Mbps + Router" prints as "Unifi Home 500Mbps". */
-export function formatPackage(pkg: string | null): string {
+export function formatPackage(raw: string | null): string {
+  const pkg = raw ? decodeHtmlEntities(raw) : raw;
   if (!pkg) return "—";
   const plusIndex = pkg.indexOf("+");
   if (plusIndex > 0) {
@@ -154,8 +155,8 @@ export function buildConsentChatScript(
         orBlank(formatCustomerName(c.full_name)),
         orBlank(formatMobileRaw(c.mobile)),
         customerId ?? "",
-        c.email ?? "",
-        c.full_address ?? "",
+        decodeHtmlEntities(c.email ?? ""),
+        decodeHtmlEntities(c.full_address ?? ""),
         "SAME AS ABOVE",
         "New Install",
         orBlank(formatPackage(c.package?.trim() || null)),
