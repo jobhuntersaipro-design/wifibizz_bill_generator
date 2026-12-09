@@ -269,6 +269,8 @@ export async function POST(request: Request) {
         } catch (error) {
           const message =
             error instanceof Error ? error.message : "Unknown error";
+          // Logged so the runtime logs show which step failed, not only the toast.
+          console.error("Crawl pass failed:", message);
           sendEvent("error", { error: message });
         } finally {
           controller.close();

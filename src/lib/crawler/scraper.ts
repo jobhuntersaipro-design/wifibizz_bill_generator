@@ -14,16 +14,48 @@ interface LoginSession {
   cookies: string;
 }
 
+// ── Portal requests: one retry on a timeout, and a readable error ──
+//
+// A bare AbortSignal.timeout error reads "The operation was aborted due to
+// timeout", which names neither the site nor the step. The portal is sometimes
+// slow for a moment, so a timed-out request is tried once more before the crawl
+// gives up, and the final error says which step WifiBizz did not answer.
+
+function isTimeout(err: unknown): boolean {
+  return err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+}
+
+export async function portalFetch(
+  step: string,
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  attempts = 2,
+): Promise<Response> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    } catch (err) {
+      if (!isTimeout(err)) throw err;
+      console.warn(`WifiBizz timed out (${step}), attempt ${i} of ${attempts}, ${timeoutMs / 1000}s`);
+      if (i >= attempts) {
+        throw new Error(
+          `WifiBizz did not answer in time while ${step} (${attempts} tries, ${timeoutMs / 1000}s each). The WifiBizz site may be slow or down. Try again in a few minutes.`,
+        );
+      }
+    }
+  }
+}
+
 // ── Step 1: Extract CSRF token from login page ──
 
 async function getCsrfToken(baseUrl: string): Promise<{ token: string; cookies: string }> {
-  const res = await fetch(`${baseUrl}/login`, {
+  const res = await portalFetch("opening the login page", `${baseUrl}/login`, {
     redirect: "manual",
     headers: {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
     },
-    signal: AbortSignal.timeout(30000),
-  });
+  }, 30000);
 
   const html = await res.text();
   const $ = cheerio.load(html);
@@ -54,7 +86,7 @@ async function login(
     password,
   });
 
-  const res = await fetch(`${baseUrl}/login`, {
+  const res = await portalFetch("logging in", `${baseUrl}/login`, {
     method: "POST",
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
@@ -64,8 +96,7 @@ async function login(
     },
     body: body.toString(),
     redirect: "manual",
-    signal: AbortSignal.timeout(30000),
-  });
+  }, 30000);
 
   const setCookies = res.headers.getSetCookie?.() ?? [];
   const newCookies = setCookies.map((c) => c.split(";")[0]);
@@ -152,7 +183,7 @@ async function fetchPage(
     module, // required on wifibizz.com — /applications 404s without it
   });
 
-  const res = await fetch(`${baseUrl}/applications?${params.toString()}`, {
+  const res = await portalFetch(`fetching ${module} cases`, `${baseUrl}/applications?${params.toString()}`, {
     headers: {
       Cookie: session.cookies,
       "X-Requested-With": "XMLHttpRequest",
@@ -160,8 +191,7 @@ async function fetchPage(
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
       Referer: `${baseUrl}/applications`,
     },
-    signal: AbortSignal.timeout(60000),
-  });
+  }, 60000);
 
   if (!res.ok) {
     throw new Error(`DataTables API returned ${res.status}: ${res.statusText}`);
