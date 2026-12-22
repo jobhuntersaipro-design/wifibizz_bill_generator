@@ -35,4 +35,3 @@ Execute research task: $ARGUMENTS
 - Do NOT modify source code files
 - Do NOT create branches or commits
 - Output should go to `/docs/` unless otherwise specified
-- Use subagents for thorough exploration if needed

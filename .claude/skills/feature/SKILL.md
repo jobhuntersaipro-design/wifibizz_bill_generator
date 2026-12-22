@@ -10,7 +10,7 @@ Manages the full lifecycle of a feature from spec to merge.
 
 ## Working File
 
-@context/current-feature.md
+`context/current-feature.md` (read the top section; the file can be long, so search it rather than reading it all)
 
 ### File Structure
 
