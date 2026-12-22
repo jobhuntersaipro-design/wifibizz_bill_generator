@@ -5,3 +5,4 @@
 3. Set Status to "In Progress"
 4. Create and checkout the feature branch (derive name from H1 heading)
 5. List the goals, then implement them one by one
+6. Run the tests for what you changed, once. Run the full suite once at the end
