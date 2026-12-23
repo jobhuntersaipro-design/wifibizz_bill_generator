@@ -1,3 +1,20 @@
+# Current Feature: Fix — sidebar showed a downline agent's name
+
+## Status
+
+IN REVIEW 2026-12-23. Vercel-only, no migration.
+
+## Notes
+
+Reported 2026-12-23: ace3advance@gmail.com (ACE000) showed LIN CHIN LEONG (ACE323). `getSidebarInfo` showed the most
+common agent in the crawled cases. An upline account also crawls its downline cases, so that agent can be a different
+person. The sidebar now shows the account name from Admin > Users. It adds the staff ID when the account's own cases
+contain that name. If the name is empty or an email, it shows the case agent only when there is exactly one.
+Rules: `src/lib/account-agent.ts`. BizzFlow does not store the WifiBizz staff ID; an admin can type it in the name.
+
+Verified: 6 new vitest, full suite 1412 passed (4 failing files = pre-existing Playwright specs), lint clean, `next build`,
+and the sidebar in a browser on a local database with made-up accounts. NOT verified: production.
+
 # Current Feature: Chatbot API for aichatbot.bizzflow.top
 
 ## Status
