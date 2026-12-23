@@ -3,6 +3,7 @@
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { testConnection } from "@/lib/crawler/scraper";
+import { accountAgentLabel } from "@/lib/account-agent";
 import { neon } from "@neondatabase/serverless";
 
 const PLACEHOLDER_PASSWORD = "PLACEHOLDER_NEEDS_USER_INPUT";
@@ -91,7 +92,7 @@ export async function getSidebarInfo() {
     const [user, wifibizzUser, dealer] = await Promise.all([
       prisma.user.findUnique({
         where: { id: session.user.id },
-        select: { orderEntryEnabled: true },
+        select: { name: true, orderEntryEnabled: true },
       }),
       prisma.wifibizzUser.findUnique({
         where: { userId: session.user.id },
@@ -109,17 +110,16 @@ export async function getSidebarInfo() {
       return { email: null, agent: null, orderEntryEnabled, dealerSessionExpiresAt: dealer?.sessionExpiresAt?.toISOString() ?? null };
     }
 
-    // Get the most common agent from the user's cases
+    // An upline account has cases from many agents. accountAgentLabel picks the owner.
     const sql = neon(process.env.DATABASE_URL!);
     const rows = await sql`
-      SELECT agent FROM wifibizz_cases
+      SELECT DISTINCT agent FROM wifibizz_cases
       WHERE user_id = ${wifibizzUser.id} AND agent IS NOT NULL AND agent != ''
-      GROUP BY agent ORDER BY COUNT(*) DESC LIMIT 1
     `;
 
     return {
       email: wifibizzUser.wifibizzEmail,
-      agent: rows.length > 0 ? rows[0].agent : null,
+      agent: accountAgentLabel(user?.name, rows.map((r) => r.agent as string)),
       orderEntryEnabled,
       dealerSessionExpiresAt: dealer?.sessionExpiresAt?.toISOString() ?? null,
     };
