@@ -94,6 +94,44 @@ async function login(
   return { cookies: mergedCookies };
 }
 
+// ── Step 2b: Who is logged in ──
+
+/**
+ * The logged-in agent as "NAME (STAFF ID)", from the page header
+ * "Welcome, NAME - STAFFID". An account with no staff ID gives only the name.
+ */
+export function parsePortalAgent(html: string): string | null {
+  const $ = cheerio.load(html);
+  const header = $("span")
+    .toArray()
+    .map((el) => $(el).text().replace(/\s+/g, " ").trim())
+    .find((text) => text.startsWith("Welcome, "));
+  const who = header?.slice("Welcome, ".length).trim();
+  if (!who) return null;
+  // A staff ID always has a digit. Without this check, "ABC - TRADING" loses part of the name.
+  const parts = who.match(/^(.+?) - ([A-Z0-9]*\d[A-Z0-9]*)$/i);
+  return parts ? `${parts[1]} (${parts[2]})` : who;
+}
+
+/** Best effort: a label must never stop a crawl. */
+async function fetchPortalAgent(baseUrl: string, session: LoginSession): Promise<string | null> {
+  try {
+    const res = await fetch(`${baseUrl}/dashboard`, {
+      headers: {
+        Cookie: session.cookies,
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+      },
+      signal: AbortSignal.timeout(30000),
+    });
+    const agent = res.ok ? parsePortalAgent(await res.text()) : null;
+    if (!agent) console.warn(`WifiBizz dashboard (${res.status}) has no agent name in its header`);
+    return agent;
+  } catch (err) {
+    console.warn("WifiBizz agent name not read:", err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
 // ── Step 3: Query DataTables API ──
 
 interface DataTablesResponse {
@@ -476,15 +514,15 @@ export function extractCases(records: Record<string, unknown>[], baseUrl: string
 
 /**
  * Test WifiBizz credentials by attempting login only (no crawling).
- * Returns true if login succeeds, throws on failure.
+ * Returns the logged-in agent's label if login succeeds, throws on failure.
  */
 export async function testConnection(
   email: string,
   password: string
-): Promise<{ success: true }> {
+): Promise<{ success: true; agent: string | null }> {
   const baseUrl = getBaseUrl();
-  await login(baseUrl, email, password);
-  return { success: true };
+  const session = await login(baseUrl, email, password);
+  return { success: true, agent: await fetchPortalAgent(baseUrl, session) };
 }
 
 export interface CrawlResult {
@@ -516,6 +554,8 @@ export interface CrawlOptions {
    * page per business case). Omit to skip the stage — the local CLI does.
    */
   details?: DetailSource;
+  /** Receives the logged-in agent's label, once, on the first pass. */
+  onAgent?: (agent: string) => Promise<void>;
 }
 
 export interface CrawlOutcome {
@@ -537,6 +577,11 @@ export async function crawl(
 
   onProgress?.({ step: "Logging in to WifiBizz...", current: 0, total: 0, percent: 5 });
   const session = await login(baseUrl, email, password);
+
+  if (options?.onAgent && !options.cursor) {
+    const agent = await fetchPortalAgent(baseUrl, session);
+    if (agent) await options.onAgent(agent);
+  }
 
   // Default window = the last 1 month; the crawl page's From/To override it.
   const now = new Date();

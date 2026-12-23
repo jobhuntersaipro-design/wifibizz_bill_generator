@@ -78,7 +78,7 @@ export function Sidebar({ open, onClose }: { open?: boolean; onClose?: () => voi
             {sidebarReady ? (sidebarInfo.email ?? "Not configured") : "\u00a0"}
           </p>
           {sidebarInfo.agent && (
-            <p className="text-[10px] text-ink-muted truncate" title={sidebarInfo.agent}>
+            <p className="text-[10px] text-ink-muted break-words" title={sidebarInfo.agent}>
               {sidebarInfo.agent}
             </p>
           )}

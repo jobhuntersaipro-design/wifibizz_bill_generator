@@ -1,8 +1,25 @@
+# Current Feature: Sidebar shows the agent name and staff ID from WifiBizz
+
+## Status
+
+IN REVIEW 2026-12-23. Vercel-only, one migration (`wifibizz_users.wifibizz_agent`, nullable).
+
+## Notes
+
+Asked 2026-12-23: "Don't guess the name." Each WifiBizz page has "Welcome, NAME - STAFFID" in its header. BizzFlow reads
+it from `/dashboard` after login (`parsePortalAgent`) and stores "NAME (STAFFID)". It does this on the first pass of each
+crawl and on Test Connection. If an account crawled before but has no label, the sidebar reads it in the background, for
+the next page load. Until then the sidebar shows only the email. A new WifiBizz email clears the label.
+
+Verified: 4 new vitest, full suite 1410 passed (4 failing files = pre-existing Playwright specs), lint, `next build`, the
+migration on a local Postgres 16, and the sidebar in a browser with a fake WifiBizz server. The header markup is from the
+live portal. NOT verified: production.
+
 # Current Feature: Fix — sidebar showed a downline agent's name
 
 ## Status
 
-IN REVIEW 2026-12-23. Vercel-only, no migration.
+MERGED TO MAIN 2026-12-23. Vercel-only, no migration. SUPERSEDED by the entry above.
 
 ## Notes
 
@@ -3837,7 +3854,7 @@ list on arrival.
 collapse into a heading whose count disagrees with the rows under it. A missing or unrecognised speed gets
 its own **Other speeds** group sorted last rather than being dropped — a plan that vanishes from an admin
 page is worse than one filed under a vague heading. The rules are pure in `plan-offer.ts`
-(`bandwidthLabel`, `bandwidthMbps`, `groupPlansByBandwidth`) with 5 new vitest cases.
+(`bandwidthLabel`, `bandwidthMbps`, `groupPlansByBandwidth`) with 4 new vitest cases.
 
 ### 3. Package, Full Name and Contact Number are starred — and Handphone is renamed
 

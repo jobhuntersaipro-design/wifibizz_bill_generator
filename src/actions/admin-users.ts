@@ -219,7 +219,7 @@ export async function updateUser(
 
           await prisma.wifibizzUser.update({
             where: { id: user.wifibizzUser.id },
-            data: { wifibizzEmail: newEmail },
+            data: { wifibizzEmail: newEmail, wifibizzAgent: null },
           });
         }
       } else if (newEmail && !user.wifibizzUser) {

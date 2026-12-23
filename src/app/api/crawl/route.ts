@@ -140,6 +140,12 @@ export async function POST(request: Request) {
               cursor,
               fetchedSoFar,
               deadline: Date.now() + PASS_BUDGET_MS,
+              onAgent: async (agent) => {
+                await prisma.wifibizzUser.update({
+                  where: { id: wifibizzUser.id },
+                  data: { wifibizzAgent: agent },
+                });
+              },
               onBatch: async (batch) => {
                 if (batch.length === 0) return;
                 const r = await upsertCases(wifibizzUser.id, batch);

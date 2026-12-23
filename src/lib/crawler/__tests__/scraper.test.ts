@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { extractCases, parseCaseDetailFields } from "../scraper";
+import { extractCases, parseCaseDetailFields, parsePortalAgent } from "../scraper";
 
 const BASE_URL = "https://wifibizz.com";
 
@@ -179,5 +179,25 @@ describe("extractCases", () => {
       BASE_URL
     );
     expect(result[0].order_no).toBe("FALLBACK123");
+  });
+});
+
+describe("parsePortalAgent", () => {
+  // The markup of the live portal header, 2026-12-23.
+  const header = (text: string) =>
+    `<ul><li><a href="#"><i></i></a></li><span class="text-white">\r\n   Welcome, ${text}\r\n   </span></ul>`;
+
+  it("reads the name and staff ID", () => {
+    expect(parsePortalAgent(header("DEMO AGENT                     - ACE001"))).toBe("DEMO AGENT (ACE001)");
+    expect(parsePortalAgent(header("DEMO &amp; CO SDN BHD   - ACE018N"))).toBe("DEMO & CO SDN BHD (ACE018N)");
+  });
+
+  it("keeps a hyphen that is part of the name", () => {
+    expect(parsePortalAgent(header("DEMO - TRADING  - PC000"))).toBe("DEMO - TRADING (PC000)");
+    expect(parsePortalAgent(header("DEMO - TRADING"))).toBe("DEMO - TRADING");
+  });
+
+  it("is null when the page has no header, such as the login page", () => {
+    expect(parsePortalAgent('<input name="_token"><h1>Welcome back</h1>')).toBeNull();
   });
 });
