@@ -464,6 +464,8 @@ model WifibizzUser {
   user                User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
   wifibizzEmail       String         @unique @map("wifibizz_email")
   wifibizzPasswordEnc String         @map("wifibizz_password_enc")
+  /// "NAME (STAFF ID)" of this login, from the WifiBizz page header. Null = not read yet.
+  wifibizzAgent       String?        @map("wifibizz_agent")
   googleSheetId       String?        @map("google_sheet_id")
   lastCrawlAt         DateTime?      @map("last_crawl_at")
   createdAt           DateTime?      @default(now()) @map("created_at")

@@ -29,7 +29,10 @@ function install() {
     const u = new URL(url);
     const hdrs = { get: (k: string) => (k === "location" ? "https://x/dashboard" : null), getSetCookie: () => ["s=1"] };
     if (u.pathname === "/login") {
-      return { ok: true, headers: hdrs, text: async () => `<input name="_token" value="tok">` };
+      return { ok: true, headers: hdrs, text: async (): Promise<string> => `<input name="_token" value="tok">` };
+    }
+    if (u.pathname === "/dashboard") {
+      return { ok: true, status: 200, headers: hdrs, text: async (): Promise<string> => "<span>Welcome, DEMO AGENT - ACE001</span>" };
     }
     const mod = u.searchParams.get("module")!;
     const start = Number(u.searchParams.get("start"));
@@ -63,6 +66,13 @@ describe("crawl paging and resume", () => {
     await crawl("e", "p", undefined, { dateFrom: "2026-09-01" });
     expect(CRAWL_PAGE_LENGTH).toBeGreaterThanOrEqual(500);
     expect(requests.every((r) => r.length === CRAWL_PAGE_LENGTH)).toBe(true);
+  });
+
+  it("reports the logged-in agent on the first pass only", async () => {
+    const onAgent = vi.fn(async () => {});
+    await crawl("e", "p", undefined, { dateFrom: "2026-09-01", onAgent });
+    await crawl("e", "p", undefined, { dateFrom: "2026-09-01", onAgent, cursor: { moduleIndex: 1, start: 0 } });
+    expect(onAgent.mock.calls).toEqual([["DEMO AGENT (ACE001)"]]);
   });
 
   it("stops at the from cutoff and reports complete", async () => {

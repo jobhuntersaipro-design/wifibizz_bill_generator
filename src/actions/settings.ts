@@ -3,8 +3,7 @@
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { testConnection } from "@/lib/crawler/scraper";
-import { accountAgentLabel } from "@/lib/account-agent";
-import { neon } from "@neondatabase/serverless";
+import { after } from "next/server";
 
 const PLACEHOLDER_PASSWORD = "PLACEHOLDER_NEEDS_USER_INPUT";
 
@@ -82,6 +81,12 @@ export async function getWifibizzCredentials() {
   }
 }
 
+/** Log in to WifiBizz and store the agent label it shows. Throws if the login fails. */
+async function refreshWifibizzAgent(user: { id: number; wifibizzEmail: string; wifibizzPasswordEnc: string }) {
+  const { agent } = await testConnection(user.wifibizzEmail, user.wifibizzPasswordEnc);
+  if (agent) await prisma.wifibizzUser.update({ where: { id: user.id }, data: { wifibizzAgent: agent } });
+}
+
 export async function getSidebarInfo() {
   const session = await auth();
   if (!session?.user?.id) {
@@ -92,11 +97,17 @@ export async function getSidebarInfo() {
     const [user, wifibizzUser, dealer] = await Promise.all([
       prisma.user.findUnique({
         where: { id: session.user.id },
-        select: { name: true, orderEntryEnabled: true },
+        select: { orderEntryEnabled: true },
       }),
       prisma.wifibizzUser.findUnique({
         where: { userId: session.user.id },
-        select: { wifibizzEmail: true, id: true },
+        select: {
+          id: true,
+          wifibizzEmail: true,
+          wifibizzPasswordEnc: true,
+          wifibizzAgent: true,
+          lastCrawlAt: true,
+        },
       }),
       // For the sidebar's session warning — same column the submit gate reads.
       prisma.dealerAccount.findUnique({
@@ -110,16 +121,21 @@ export async function getSidebarInfo() {
       return { email: null, agent: null, orderEntryEnabled, dealerSessionExpiresAt: dealer?.sessionExpiresAt?.toISOString() ?? null };
     }
 
-    // An upline account has cases from many agents. accountAgentLabel picks the owner.
-    const sql = neon(process.env.DATABASE_URL!);
-    const rows = await sql`
-      SELECT DISTINCT agent FROM wifibizz_cases
-      WHERE user_id = ${wifibizzUser.id} AND agent IS NOT NULL AND agent != ''
-    `;
+    // Only WifiBizz knows who this login is. Do not infer it from the cases: an
+    // upline account also has the cases of its downline agents.
+    // An account that crawled before this column existed gets its label here, for
+    // the next page load. A past crawl shows that the saved password worked.
+    if (!wifibizzUser.wifibizzAgent && wifibizzUser.lastCrawlAt) {
+      after(() =>
+        refreshWifibizzAgent(wifibizzUser).catch((err) =>
+          console.warn("WifiBizz agent refresh failed:", err instanceof Error ? err.message : err)
+        )
+      );
+    }
 
     return {
       email: wifibizzUser.wifibizzEmail,
-      agent: accountAgentLabel(user?.name, rows.map((r) => r.agent as string)),
+      agent: wifibizzUser.wifibizzAgent,
       orderEntryEnabled,
       dealerSessionExpiresAt: dealer?.sessionExpiresAt?.toISOString() ?? null,
     };
@@ -362,6 +378,7 @@ export async function testWifibizzConnection() {
     const wifibizzUser = await prisma.wifibizzUser.findUnique({
       where: { userId: session.user.id },
       select: {
+        id: true,
         wifibizzEmail: true,
         wifibizzPasswordEnc: true,
       },
@@ -378,10 +395,7 @@ export async function testWifibizzConnection() {
       return { success: false, error: "Please save your WifiBizz password first." };
     }
 
-    await testConnection(
-      wifibizzUser.wifibizzEmail,
-      wifibizzUser.wifibizzPasswordEnc
-    );
+    await refreshWifibizzAgent(wifibizzUser);
 
     return { success: true };
   } catch (error) {
