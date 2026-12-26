@@ -1,3 +1,18 @@
+# Current Feature: Malaysian sticky proxy for Unifi Order Entry
+
+## Status
+
+IN REVIEW 2026-12-26. Scraper-only. Needs `UNIFI_PROXY_*` on the droplet `.env`.
+
+## Notes
+
+TM Imperva blocks the Singapore droplet IP (`157.245.150.124`). Order Entry
+then shows a 30s `#login-form_staffCode` timeout. Dealer Chromium now uses a
+Malaysian sticky residential proxy when `UNIFI_PROXY_ENABLED=true`. Each
+BizzFlow user keeps one sticky IP from Send OTP through later portal launches.
+Missing proxy config fails closed. `/health/browser` stays on the direct
+connection.
+
 # Current Feature: Sidebar shows the agent name and staff ID from WifiBizz
 
 ## Status

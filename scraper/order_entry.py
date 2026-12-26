@@ -923,7 +923,7 @@ async def enter_order(
                 session_path = f"sessions/dealer_{dealer_login_service._safe_key(user_key)}.json"
                 # Land straight on Order Entry (skip the Retail History bounce).
                 pw, browser, context, page = await dealer_web_login.open_context_from_session(
-                    session_path, landing_url=ORDER_ENTRY_URL
+                    session_path, landing_url=ORDER_ENTRY_URL, dealer_key=user_key
                 )
             else:
                 cm = CredentialManager()

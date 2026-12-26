@@ -1633,7 +1633,7 @@ async def enter_feasibility(payload: dict, dry_run: bool = True, user_key: str =
     pw = browser = context = page = None
     try:
         pw, browser, context, page = await dealer_web_login.open_context_from_session(
-            session_path, landing_url=ORDER_ENTRY_URL)
+            session_path, landing_url=ORDER_ENTRY_URL, dealer_key=user_key)
         return await run_feasibility(page, payload, dry_run=dry_run)
     finally:
         await dealer_web_login.safe_teardown(pw, browser, context)
@@ -1747,7 +1747,7 @@ async def enter_full_order(payload: dict, user_key: str = None, dry_run: bool = 
     live_session = None
     try:
         pw, browser, context, page = await dealer_web_login.open_context_from_session(
-            session_path, landing_url=ORDER_ENTRY_URL)
+            session_path, landing_url=ORDER_ENTRY_URL, dealer_key=user_key)
         # Admin's watch-only live view, only for a job created with it. Attached
         # as early as possible — right after the page exists — so a login bounce
         # or an early portal refusal is visible too, not just a healthy run.

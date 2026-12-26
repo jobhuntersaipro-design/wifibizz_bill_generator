@@ -11,6 +11,8 @@ from gmail_otp_reader import get_latest_otp
 from playwright.async_api import async_playwright
 from playwright_stealth import Stealth
 
+import unifi_proxy
+
 LOGIN_URL = "https://dealer.unifi.com.my/esales/login"
 HISTORY_URL = "https://dealer.unifi.com.my/esales/retailHistory"
 SESSION_PATH = "sessions/session_cache.json"
@@ -133,27 +135,42 @@ def _patch_script(body: str, url: str) -> str:
     return body
 
 
-async def _launch_browser_safe():
-    pw = await async_playwright().start()
+async def _launch_browser_safe(
+    dealer_key: str | None = None,
+    *,
+    headless: bool = True,
+    slow_mo: int = 0,
+):
+    # Fail closed: enabled proxy with bad config must not launch on the
+    # droplet Singapore IP. /health/browser launches its own Chromium.
     try:
-        browser = await pw.chromium.launch(
-            headless=True,
-            args=[
-                "--no-sandbox",
-                "--disable-dev-shm-usage",
-                "--disable-blink-features=AutomationControlled",
-                "--disable-infobars",
-                "--start-maximized",
-                "--disable-gpu",
-                "--disable-extensions",
-                "--single-process",
-            ],
-            ignore_default_args=["--enable-automation"],
-        )
+        proxy = unifi_proxy.playwright_proxy_for_launch(dealer_key)
+    except (unifi_proxy.UnifiProxyConfigError, unifi_proxy.UnifiProxyHealthError, ValueError) as exc:
+        raise RuntimeError(unifi_proxy.user_facing_error(exc)) from exc
+
+    pw = await async_playwright().start()
+    launch_kwargs = dict(
+        headless=headless,
+        args=[
+            "--no-sandbox",
+            "--disable-dev-shm-usage",
+            "--disable-blink-features=AutomationControlled",
+            "--disable-infobars",
+            "--start-maximized",
+            "--disable-gpu",
+            "--disable-extensions",
+            "--single-process",
+        ],
+        ignore_default_args=["--enable-automation"],
+    )
+    if slow_mo:
+        launch_kwargs["slow_mo"] = slow_mo
+    try:
+        browser = await pw.chromium.launch(**launch_kwargs)
     except Exception as e:
         raise RuntimeError(f"PLAYWRIGHT_BROWSER_LAUNCH_FAILED: {e}") from e
 
-    context = await browser.new_context(
+    context_kwargs = dict(
         viewport={"width": 1280, "height": 800},
         # Explicit because the post-payment e-RF capture depends on it: Print
         # e-RF produces a file download, and a context that refuses downloads
@@ -172,6 +189,12 @@ async def _launch_browser_safe():
             "sec-ch-ua-platform": '"macOS"',
         },
     )
+    # Context-level proxy: every dealer navigation and in-browser fetch on
+    # this context goes through the Malaysian sticky session.
+    if proxy:
+        context_kwargs["proxy"] = proxy
+
+    context = await browser.new_context(**context_kwargs)
 
     await context.add_init_script(STEALTH_SCRIPT)
     stealth = Stealth()
@@ -281,7 +304,7 @@ async def save_session(context):
 
 
 async def login_and_get_context(username: str, password: str):
-    pw, browser, context, page = await _launch_browser_safe()
+    pw, browser, context, page = await _launch_browser_safe(dealer_key=username)
 
     session = await load_session(context)
     if session:
@@ -314,9 +337,28 @@ async def login_and_get_context(username: str, password: str):
     if "no-devtool" in page.url.lower():
         raise RuntimeError("❌ Redirected to no-devtool on login load.")
 
-    await page.wait_for_selector(
-        "#login-form_staffCode", state="visible", timeout=30000
-    )
+    try:
+        await page.wait_for_selector(
+            "#login-form_staffCode", state="visible", timeout=30000
+        )
+    except Exception as exc:
+        blocked = None
+        try:
+            title = await page.title()
+        except Exception:
+            title = ""
+        try:
+            body = await page.inner_text("body")
+        except Exception:
+            body = ""
+        blocked = unifi_proxy.classify_dealer_signal(
+            text=f"{title}\n{body}", url=page.url
+        )
+        if blocked is not None:
+            if unifi_proxy.proxy_enabled():
+                unifi_proxy.rotate_dealer_session(username, blocked.reason)
+            raise RuntimeError(unifi_proxy.USER_BLOCK_MESSAGE) from exc
+        raise RuntimeError(unifi_proxy.USER_LOGIN_PAGE_MESSAGE) from exc
     # Wait for the full form to render (OTP field, channel dropdown)
     try:
         await page.wait_for_selector(

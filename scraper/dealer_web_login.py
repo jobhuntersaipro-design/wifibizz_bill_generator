@@ -2,12 +2,10 @@
 dealer_web_login.py - Per-user interactive login for the Unifi eSales dealer
 portal (the flow this project actually uses).
 
-Kept SEPARATE from login_manager.py on purpose: login_manager.py is a drop-in
-copy of the other project's file (shared for its anti-bot / stealth scripts), so
-it must stay untouched — if that project updates its bot detection, the file can
-be re-pasted here without clobbering anything. This module only *imports* the
-bot-detection primitives from it (`_launch_browser_safe`, `LOGIN_URL`,
-`HISTORY_URL`) and layers the two-phase, user-supplied-OTP flow on top.
+This module imports the bot-detection primitives from login_manager.py
+(`_launch_browser_safe`, `LOGIN_URL`, `HISTORY_URL`) and layers the
+two-phase, user-supplied-OTP flow on top. `_launch_browser_safe` now
+accepts a dealer key so each dealer keeps one Malaysian sticky proxy IP.
 
 The USER supplies staff code + password + OTP through the BizzFlow UI. The login
 is split across two HTTP requests, driven by dealer_login_service on a persistent
@@ -31,8 +29,19 @@ import os
 import time
 
 import login_manager
+import unifi_proxy
 from shell_modal import clear_shell_dialog, dialog_summary
 from login_manager import HISTORY_URL, LOGIN_URL
+
+STAFF_CODE_SELECTOR = "#login-form_staffCode"
+
+
+class PortalBlockedError(RuntimeError):
+    """TM Imperva / WAF blocked the dealer portal before OTP was requested."""
+
+    def __init__(self, reason: str, message: str | None = None):
+        self.reason = reason
+        super().__init__(message or unifi_proxy.USER_BLOCK_MESSAGE)
 
 
 async def safe_teardown(pw=None, browser=None, context=None) -> None:
@@ -330,6 +339,84 @@ async def _save_session(context, session_path: str) -> None:
     print(f"Session cookies saved -> {session_path}")
 
 
+async def _page_signals(page) -> tuple[str, str, str]:
+    url = ""
+    title = ""
+    text = ""
+    try:
+        url = page.url or ""
+    except Exception:
+        pass
+    try:
+        title = await page.title()
+    except Exception:
+        pass
+    try:
+        text = await page.inner_text("body")
+    except Exception:
+        pass
+    for frame in getattr(page, "frames", []) or []:
+        try:
+            frame_text = await frame.inner_text("body")
+        except Exception:
+            continue
+        if frame_text:
+            text = f"{text}\n{frame_text}"
+    return url, title, text
+
+
+async def raise_if_portal_blocked(page, http_status: int | None = None) -> None:
+    url, title, text = await _page_signals(page)
+    classified = unifi_proxy.classify_dealer_signal(
+        text=f"{title}\n{text}",
+        url=url,
+        http_status=http_status,
+    )
+    if classified is not None:
+        raise PortalBlockedError(classified.reason)
+
+
+async def login_form_root(page):
+    """Return the page or frame that holds #login-form_staffCode.
+
+    The live login form is on the top-level /esales/login page. Some bounced
+    sessions render the same field inside an iframe, so check frames too.
+    """
+    try:
+        if await page.locator(STAFF_CODE_SELECTOR).count() > 0:
+            return page
+    except Exception:
+        pass
+    for frame in getattr(page, "frames", []) or []:
+        try:
+            if await frame.locator(STAFF_CODE_SELECTOR).count() > 0:
+                return frame
+        except Exception:
+            continue
+    return page
+
+
+async def wait_for_staff_code(page, timeout_ms: int = 30000):
+    """Wait for the staff-code field on the page or in a child frame."""
+    root = await login_form_root(page)
+    try:
+        await root.wait_for_selector(STAFF_CODE_SELECTOR, state="visible", timeout=timeout_ms)
+        return root
+    except Exception as exc:
+        # A late iframe paint can miss the first count() check.
+        root = await login_form_root(page)
+        if root is not page:
+            try:
+                await root.wait_for_selector(
+                    STAFF_CODE_SELECTOR, state="visible", timeout=min(timeout_ms, 5000)
+                )
+                return root
+            except Exception:
+                pass
+        await raise_if_portal_blocked(page)
+        raise RuntimeError(unifi_proxy.USER_LOGIN_PAGE_MESSAGE) from exc
+
+
 async def _fill_login_form(page, staff_code: str, password: str, channel: str) -> None:
     """Fill staff code + password, pick the OTP channel, tick Remember Me + T&C.
 
@@ -337,24 +424,25 @@ async def _fill_login_form(page, staff_code: str, password: str, channel: str) -
     channel / (re)checks boxes if needed, so it works for both the first fill and
     the re-fill after the portal reloads the form on the GET click.
     """
-    if not await page.input_value("#login-form_staffCode"):
-        await page.fill("#login-form_staffCode", staff_code)
-    await page.fill("#login-form_password", password)
+    root = await login_form_root(page)
+    if not await root.input_value("#login-form_staffCode"):
+        await root.fill("#login-form_staffCode", staff_code)
+    await root.fill("#login-form_password", password)
 
     # OTP channel — match any known label so a localised option (e.g. "邮箱" for
     # Email) still gets selected.
     labels = _CHANNEL_LABELS.get(channel, [channel])
     try:
-        dropdown = page.locator("#login-form_channel")
+        dropdown = root.locator("#login-form_channel")
         if await dropdown.count() == 0:
-            dropdown = page.locator(".ant-select-selection-item").last
+            dropdown = root.locator(".ant-select-selection-item").last
         current = (await dropdown.inner_text()).strip()
         if not any(lbl in current for lbl in labels):
             await dropdown.click(force=True, timeout=5000)
             await page.wait_for_timeout(800)
             selected = False
             for lbl in labels:
-                opt = page.locator(
+                opt = root.locator(
                     f".ant-select-item-option-content:has-text('{lbl}')"
                 ).first
                 if await opt.count() > 0:
@@ -370,7 +458,7 @@ async def _fill_login_form(page, staff_code: str, password: str, channel: str) -
 
     # Remember Me
     try:
-        rm = page.locator("input#login-form_rememerMe")
+        rm = root.locator("input#login-form_rememerMe")
         if not await rm.is_checked():
             await rm.check(force=True, timeout=3000)
     except Exception:
@@ -379,7 +467,7 @@ async def _fill_login_form(page, staff_code: str, password: str, channel: str) -
     # Terms & Conditions
     for sel in _TC_SELECTORS:
         try:
-            loc = page.locator(sel).first
+            loc = root.locator(sel).first
             if await loc.count() > 0:
                 if not await loc.is_checked():
                     await loc.check(force=True, timeout=3000)
@@ -395,13 +483,28 @@ async def open_and_request_otp(
     the account owner's device. Does not read/fill the OTP."""
     channel = _normalize_channel(channel)
     print("Opening login page...")
-    await page.goto(LOGIN_URL, timeout=45000, wait_until="domcontentloaded")
-    if "no-devtool" in page.url.lower():
-        raise RuntimeError("❌ Redirected to no-devtool on login load.")
-
-    await page.wait_for_selector("#login-form_staffCode", state="visible", timeout=30000)
     try:
-        await page.wait_for_selector("#login-form_smsCode", state="visible", timeout=15000)
+        resp = await page.goto(LOGIN_URL, timeout=45000, wait_until="domcontentloaded")
+    except Exception as exc:
+        classified = unifi_proxy.classify_dealer_signal(exc=exc, text=str(exc), url=str(exc))
+        if classified is not None:
+            # A generic navigation timeout is a proxy signal only when the
+            # Malaysian proxy is on. Direct mode keeps the login-page message.
+            if (
+                classified.reason == "proxy_or_network_error"
+                and not unifi_proxy.proxy_enabled()
+            ):
+                raise RuntimeError(unifi_proxy.USER_LOGIN_PAGE_MESSAGE) from exc
+            raise PortalBlockedError(classified.reason) from exc
+        raise RuntimeError(unifi_proxy.USER_LOGIN_PAGE_MESSAGE) from exc
+    status = resp.status if resp is not None else None
+    await raise_if_portal_blocked(page, http_status=status)
+    if "no-devtool" in page.url.lower():
+        raise PortalBlockedError("no_devtool")
+
+    root = await wait_for_staff_code(page, timeout_ms=30000)
+    try:
+        await root.wait_for_selector("#login-form_smsCode", state="visible", timeout=15000)
     except Exception:
         await page.wait_for_timeout(5000)
     await page.wait_for_timeout(1500)
@@ -411,7 +514,7 @@ async def open_and_request_otp(
     print("Requesting OTP...")
     async with _capture_auth_api(page, "GET") as otp_api:
         try:
-            await page.click("text=GET", timeout=5000)
+            await root.click("text=GET", timeout=5000)
             print("✅ Clicked GET button")
         except Exception as e:
             print(f"⚠️ Warning clicking GET: {e}")
@@ -451,18 +554,19 @@ async def submit_otp_and_finalize(
 
     # The page reloaded after GET during phase 1 — wait for it and re-fill.
     try:
-        await page.wait_for_selector("#login-form_staffCode", state="visible", timeout=15000)
+        root = await wait_for_staff_code(page, timeout_ms=15000)
     except Exception:
         print("  ⚠️ Login form not visible on OTP submit")
+        root = await login_form_root(page)
     try:
-        await page.wait_for_selector("#login-form_smsCode", state="visible", timeout=15000)
+        await root.wait_for_selector("#login-form_smsCode", state="visible", timeout=15000)
     except Exception:
         await page.wait_for_timeout(3000)
 
     await _fill_login_form(page, staff_code, password, channel)
 
     try:
-        otp_field = page.locator("input#login-form_smsCode")
+        otp_field = root.locator("input#login-form_smsCode")
         await otp_field.wait_for(state="visible", timeout=15000)
         await otp_field.fill(otp, force=True)
         print("✅ Filled OTP")
@@ -530,7 +634,7 @@ async def submit_otp_and_finalize(
     await _save_session(context, session_path)
 
 
-async def check_session(session_path: str) -> bool:
+async def check_session(session_path: str, dealer_key: str | None = None) -> bool:
     """Return True if the saved per-user session still authenticates.
 
     Loads the stored cookies into a fresh (stealth-patched) context and hits a
@@ -547,26 +651,39 @@ async def check_session(session_path: str) -> bool:
     if not cookies:
         return False
 
-    pw, browser, context, page = await login_manager._launch_browser_safe()
+    key = dealer_key or unifi_proxy.dealer_key_from_session_path(session_path)
+    pw, browser, context, page = await login_manager._launch_browser_safe(key)
     try:
         await context.add_cookies(cookies)
-        await page.goto(HISTORY_URL, timeout=30000, wait_until="domcontentloaded")
+        resp = await page.goto(HISTORY_URL, timeout=30000, wait_until="domcontentloaded")
         await page.wait_for_timeout(2000)
+        try:
+            await raise_if_portal_blocked(page, http_status=resp.status if resp is not None else None)
+        except PortalBlockedError as blocked:
+            if unifi_proxy.proxy_enabled():
+                unifi_proxy.rotate_dealer_session(key, blocked.reason)
+            print(f"  ⚠️ session check blocked: {blocked.reason}")
+            return False
         url = page.url.lower()
         # Still authenticated only if we stayed on an app page (not the login form).
         if "login" in url or "no-devtool" in url:
             return False
-        if await page.locator("input#login-form_staffCode").count() > 0:
+        root = await login_form_root(page)
+        if await root.locator("input#login-form_staffCode").count() > 0:
             return False
         return True
     except Exception as e:
-        print(f"  ⚠️ session check failed: {e}")
+        print(f"  ⚠️ session check failed: {unifi_proxy.user_facing_error(e)}")
         return False
     finally:
         await safe_teardown(pw, browser, context)
 
 
-async def open_context_from_session(session_path: str, landing_url: str = HISTORY_URL):
+async def open_context_from_session(
+    session_path: str,
+    landing_url: str = HISTORY_URL,
+    dealer_key: str | None = None,
+):
     """Launch a stealth browser, load a user's saved portal cookies, and return
     LIVE handles (pw, browser, context, page) positioned on the portal.
 
@@ -589,16 +706,24 @@ async def open_context_from_session(session_path: str, landing_url: str = HISTOR
     if not cookies:
         raise RuntimeError("Saved dealer session has no cookies — reconnect required.")
 
-    pw, browser, context, page = await login_manager._launch_browser_safe()
+    key = dealer_key or unifi_proxy.dealer_key_from_session_path(session_path)
+    pw, browser, context, page = await login_manager._launch_browser_safe(key)
     try:
         await context.add_cookies(cookies)
-        await page.goto(landing_url, timeout=30000, wait_until="domcontentloaded")
+        resp = await page.goto(landing_url, timeout=30000, wait_until="domcontentloaded")
         await page.wait_for_timeout(1500)
+        try:
+            await raise_if_portal_blocked(page, http_status=resp.status if resp is not None else None)
+        except PortalBlockedError as blocked:
+            if unifi_proxy.proxy_enabled():
+                unifi_proxy.rotate_dealer_session(key, blocked.reason)
+            raise RuntimeError(unifi_proxy.USER_BLOCK_MESSAGE) from blocked
         url = page.url.lower()
+        root = await login_form_root(page)
         if (
             "login" in url
             or "no-devtool" in url
-            or await page.locator("input#login-form_staffCode").count() > 0
+            or await root.locator("input#login-form_staffCode").count() > 0
         ):
             raise RuntimeError("Dealer session expired — reconnect required.")
     except Exception:
@@ -607,21 +732,46 @@ async def open_context_from_session(session_path: str, landing_url: str = HISTOR
     return pw, browser, context, page
 
 
-async def start_web_login(staff_code: str, password: str, channel: str = "Email"):
+async def start_web_login(
+    staff_code: str,
+    password: str,
+    channel: str = "Email",
+    dealer_key: str | None = None,
+):
     """Phase 1 entry point. Returns LIVE handles the caller must keep alive and
     later pass to finish_web_login()."""
     # Runtime lookup (not a bound import) so a headed monkeypatch on
     # login_manager._launch_browser_safe takes effect for tests.
-    pw, browser, context, page = await login_manager._launch_browser_safe()
-    try:
-        await open_and_request_otp(page, staff_code, password, channel)
-    except Exception:
-        # safe_teardown, not a bare close(): this path is now hit on every
-        # rejected OTP request (bad password, rate limit), and a wedged
-        # browser.close() would hang the caller until its 180s timeout.
-        await safe_teardown(pw, browser, context)
-        raise
-    return pw, browser, context, page
+    key = dealer_key or staff_code or unifi_proxy.SHARED_DEALER_KEY
+    last_block: PortalBlockedError | None = None
+    attempts = 2 if unifi_proxy.proxy_enabled() else 1
+    for attempt in range(attempts):
+        pw, browser, context, page = await login_manager._launch_browser_safe(key)
+        try:
+            await open_and_request_otp(page, staff_code, password, channel)
+            return pw, browser, context, page
+        except PortalBlockedError as blocked:
+            last_block = blocked
+            await safe_teardown(pw, browser, context)
+            if unifi_proxy.proxy_enabled():
+                unifi_proxy.rotate_dealer_session(key, blocked.reason)
+            # Retry once on the initial page load only. OTP is not requested
+            # until the login form is filled, so this cannot double-send a code.
+            if attempt + 1 < attempts:
+                print(
+                    f"[unifi-proxy] retrying Send OTP after block "
+                    f"reason={blocked.reason} attempt={attempt + 1}/{attempts}",
+                    flush=True,
+                )
+                continue
+            raise RuntimeError(unifi_proxy.USER_BLOCK_MESSAGE) from blocked
+        except Exception:
+            # safe_teardown, not a bare close(): this path is now hit on every
+            # rejected OTP request (bad password, rate limit), and a wedged
+            # browser.close() would hang the caller until its 180s timeout.
+            await safe_teardown(pw, browser, context)
+            raise
+    raise RuntimeError(unifi_proxy.USER_BLOCK_MESSAGE) from last_block
 
 
 async def finish_web_login(

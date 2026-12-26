@@ -47,6 +47,7 @@ import traceback
 import uuid
 
 import dealer_web_login
+import unifi_proxy
 
 # OTPs from the portal expire in minutes; drop a pending login after this.
 PENDING_TTL_SECONDS = 540  # 9 minutes
@@ -190,11 +191,16 @@ def request_otp(
 
     try:
         pw, browser, context, page = _submit(
-            dealer_web_login.start_web_login(staff_code, password, channel),
+            dealer_web_login.start_web_login(
+                staff_code, password, channel, dealer_key=user_key
+            ),
             timeout=180,
         )
     except Exception as e:
-        return {"error": "login_start_failed", "message": str(e)}
+        return {
+            "error": "login_start_failed",
+            "message": unifi_proxy.user_facing_error(e),
+        }
 
     pending_id = uuid.uuid4().hex
     session_path = f"sessions/dealer_{_safe_key(user_key)}.json"
@@ -455,7 +461,8 @@ def check_status(user_key: str) -> dict:
     session_path = f"sessions/dealer_{_safe_key(user_key)}.json"
     try:
         connected = _submit(
-            dealer_web_login.check_session(session_path), timeout=90
+            dealer_web_login.check_session(session_path, dealer_key=user_key),
+            timeout=90,
         )
         return {"connected": bool(connected)}
     except Exception as e:
