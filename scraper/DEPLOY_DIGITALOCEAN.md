@@ -88,6 +88,16 @@ mkdir -p sessions logs config
 
 `ORDER_ENTRY_API_TOKEN` **must be identical** to the one you set in Vercel.
 
+If TM blocks the Singapore droplet IP, set the Malaysian sticky proxy keys
+from `.env.example` (`UNIFI_PROXY_ENABLED=true` plus host, port, username
+template, and password). Then run:
+
+```bash
+docker compose exec scraper python unifi_proxy.py --check-proxy
+```
+
+The check prints country and exit IP. It redacts the password.
+
 ## 6. Build + run
 
 ```bash

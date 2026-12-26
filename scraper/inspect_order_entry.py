@@ -54,84 +54,15 @@ os.makedirs(DUMP_DIR, exist_ok=True)
 # ---------------------------------------------------------------------------
 # Force headed mode for inspection.
 #
-# login_manager._launch_browser_safe() hardcodes headless=True. Rather than
-# edit that shared file, we wrap pw.chromium.launch so headless is forced off
-# whenever this script runs. Everything else (stealth, routes, patching) is
-# untouched.
+# Reuse the shared launcher with headless off so headed runs keep stealth
+# and the dealer Malaysian sticky proxy.
 # ---------------------------------------------------------------------------
 _original_launch_safe = login_manager._launch_browser_safe
 
 
-async def _headed_launch_safe():
-    """Patched copy of _launch_browser_safe that runs headed + slow-mo."""
-    from playwright.async_api import async_playwright
-    from playwright_stealth import Stealth
-
-    pw = await async_playwright().start()
-    browser = await pw.chromium.launch(
-        headless=False,  # <-- the only real change
-        slow_mo=150,  # <-- makes actions watchable
-        args=[
-            "--no-sandbox",
-            "--disable-dev-shm-usage",
-            "--disable-blink-features=AutomationControlled",
-            "--disable-infobars",
-            "--start-maximized",
-        ],
-        ignore_default_args=["--enable-automation"],
-    )
-
-    context = await browser.new_context(
-        viewport={"width": 1280, "height": 800},
-        user_agent=(
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/122.0.0.0 Safari/537.36"
-        ),
-    )
-
-    await context.add_init_script(login_manager.STEALTH_SCRIPT)
-    stealth = Stealth()
-    await stealth.apply_stealth_async(context)
-
-    async def handle_fishx_route(route):
-        url = route.request.url
-        try:
-            response = await route.fetch()
-            body = await response.text()
-            patched = login_manager._patch_script(body, url)
-            await route.fulfill(
-                status=response.status,
-                headers=dict(response.headers),
-                body=patched,
-            )
-        except Exception as e:
-            print(f"fishx intercept failed for {url}: {e}")
-            await route.continue_()
-
-    async def block_anti_bot_urls(route):
-        print(f"Blocked URL: {route.request.url}")
-        await route.abort()
-
-    await context.route("**/fishx*.js", handle_fishx_route)
-    await context.route("**/*no-devtool*", block_anti_bot_urls)
-    await context.route("**/*disable-devtool*", block_anti_bot_urls)
-
-    page = await context.new_page()
-    page.set_default_timeout(45000)
-    page.set_default_navigation_timeout(90000)
-
-    async def on_frame_navigated(frame):
-        try:
-            if any(k in frame.url.lower() for k in ["no-devtool", "disable-devtool"]):
-                print(f"Frame navigated to blocked page - going back: {frame.url}")
-                await page.go_back()
-        except Exception:
-            pass
-
-    page.on("framenavigated", on_frame_navigated)
-    print("[BROWSER] engine=playwright chromium (HEADED + Stealth + surgical patch)")
-    return pw, browser, context, page
+async def _headed_launch_safe(dealer_key=None, **_kwargs):
+    """Reuse the shared launcher so headed mode still uses the dealer proxy."""
+    return await _original_launch_safe(dealer_key, headless=False, slow_mo=150)
 
 
 # ---------------------------------------------------------------------------

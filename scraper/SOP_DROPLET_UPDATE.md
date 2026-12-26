@@ -288,6 +288,10 @@ Several behaviours are switchable **without a deploy at all** — edit
 | `OE_ORDER_TIMEOUT` | overall order timeout in seconds (default 600 for a full order) |
 | `OE_AI_MATCH=1` | when a package or device is not on the portal's list under the draft's name, ask Claude which listed option is the same product (renames). Needs `ANTHROPIC_API_KEY` set too. Only the names are sent; anything short of a confident pick stops the run as before. Off unless set |
 | `OE_AI_MATCH_MODEL` | the model `OE_AI_MATCH` uses (default `claude-opus-5-5`) |
+| `UNIFI_PROXY_ENABLED=true` | send dealer-portal Chromium through the Malaysian sticky proxy. Needs host, port, username template, and password. Missing config fails closed and does not use the droplet IP |
+| `UNIFI_PROXY_HOST` / `UNIFI_PROXY_PORT` / `UNIFI_PROXY_USERNAME_TEMPLATE` / `UNIFI_PROXY_PASSWORD` | SOAX (or HSBA fallback) sticky proxy. See `scraper/.env.example` |
+| `UNIFI_PROXY_STATE_DIR` | per-dealer sticky session files (default `sessions/unifi_proxy`) |
+| `UNIFI_PROXY_LIFETIME_MINUTES` | sticky IP lifetime (default 20) |
 
 Prefer a switch over a deploy when you are firefighting: it does not rebuild
 Chromium, and it is faster.
@@ -311,7 +315,7 @@ change here — only a cheaper one.
 | Container restart-looping | Python syntax/import error | `docker compose logs --tail=100 scraper` |
 | Submits die partway, no clear error | Chromium OOM on the 1 GB droplet | `free -h` (swap must be on), `docker stats`; size the droplet up |
 | Everyone logged out at once | the container restarted | expected — sessions are in memory |
-| Portal login suddenly challenged/blocked | bot detection on the datacenter IP | needs a residential proxy in front of login |
+| Portal login suddenly challenged/blocked | bot detection on the datacenter IP | set `UNIFI_PROXY_*` in `.env`, then run `docker compose exec scraper python unifi_proxy.py --check-proxy` |
 
 **Reconciling a hand-edit on the droplet.** `deploy.sh` stops rather than
 destroying someone's work. Look at it, then choose:
