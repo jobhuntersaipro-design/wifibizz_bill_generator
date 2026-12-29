@@ -13,13 +13,15 @@ import {
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 
 describe("borneoState", () => {
-  it("routes by postcode, falls back to the state name, leaves Labuan and the peninsula alone", () => {
+  it("routes by postcode, falls back to the state name, treats Labuan as Sabah, leaves the peninsula alone", () => {
     expect(borneoState("A-2-2 LORONG MALAWA COURT KOTA KINABALU SABAH MALAYSIA 88450")).toBe("Sabah");
     expect(borneoState("LT 3281, 581 LRG 17A JLN DESA WIRA, 93250 KUCHING, SARAWAK")).toBe("Sarawak");
     // A street named after the other state does not win over the postcode.
     expect(borneoState("NO 1, JALAN SABAH, 93250 KUCHING")).toBe("Sarawak");
     expect(borneoState("KAMPUNG BARU, MIRI, SARAWAK")).toBe("Sarawak");
-    expect(borneoState("JALAN MERDEKA, 87000 LABUAN")).toBeNull();
+    // Labuan is a federal territory served by SESB — routes to Sabah.
+    expect(borneoState("JALAN MERDEKA, 87000 LABUAN")).toBe("Sabah");
+    expect(borneoState("LOT 7 JALAN MOHAMMAD SALLEH KAMPUNG BUKIT KALAM LABUAN 87000 WILAYAH PERSEKUTUAN LABUAN")).toBe("Sabah");
     expect(borneoState("NO 3, JALAN CEMPEDAK, 42700 BANTING, SELANGOR")).toBeNull();
     expect(borneoState("")).toBeNull();
   });

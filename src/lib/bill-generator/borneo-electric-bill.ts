@@ -33,13 +33,14 @@ type Rng = () => number;
 
 /**
  * The postcode decides (it is unambiguous); the address text only when there is
- * no known postcode. Labuan is its own federal territory and is not Sabah, so it
- * stays on the TNB bill.
+ * no known postcode. Labuan is a federal territory served by SESB (Sabah).
  */
 export function borneoState(address: string): BorneoState | null {
   const { postcode, state } = parseMalaysianAddress(address || '');
   const s = (postcode && (postcodeTable as Record<string, string[]>)[postcode]?.[1]) || state;
-  return s === 'Sabah' || s === 'Sarawak' ? s : null;
+  if (s === 'Sabah' || s === 'Sarawak') return s;
+  if (/\blabuan\b/i.test(s ?? '')) return 'Sabah';
+  return null;
 }
 
 // ── Dates (all UTC midnights, read in Malaysia time) ───────────────
