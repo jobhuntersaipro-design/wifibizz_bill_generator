@@ -542,6 +542,13 @@ async def select_plan(frame, plan: dict, page=None) -> dict:
         await rows.first.wait_for(state="attached", timeout=OFFER_ROWS_TIMEOUT_MS)
     except Exception:
         print(f"  ⚠ offer grid stayed empty for '{name}'", flush=True)
+        # An empty grid is often the result of a refusal, not of coverage. The
+        # portal shows "This address already has TM services installed" over the
+        # grid (order cmy78gvcj000307kw0at3chbk). Report that sentence.
+        refusal = await classified_refusal(page)
+        if refusal:
+            print(f"  ⚠ portal refused the address: {refusal['message']}", flush=True)
+            return {"status": "error", "stage": "select_plan", **refusal}
         return {"status": "error", "error": "no_offers_listed", "stage": "select_plan",
                 "message": ("The portal listed no offers at all for this address — "
                             "it is likely not serviceable by TM (the portal reports "
