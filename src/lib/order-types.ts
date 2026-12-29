@@ -725,7 +725,7 @@ export const SUBMIT_ERROR_CODES: Record<string, SubmitErrorCopy> = {
     section: "address",
   },
   address_already_has_service: {
-    title: "This address already has a service",
+    title: "Address already has TM services",
     subtext:
       "The portal reports an active line at this unit. A new connection cannot " +
       "be placed on top of it.",

@@ -1,3 +1,17 @@
+# Current Feature: Show "Address already has TM services" when the plan list is empty
+
+## Status
+
+IN REVIEW 2026-12-29. Vercel + scraper, no migration. The scraper half needs a droplet deploy.
+
+## Notes
+
+Reported 2026-12-29 off order `cmy78gvcj000307kw0at3chbk`. The portal showed "This address already has TM services
+installed" over an empty Subscription Plan List. `select_plan` did not read the dialog. It recorded `no_offers_listed`
+("likely not serviceable by TM"), which is the wrong reason. `select_plan` now reads the dialog when the list is empty
+and records the portal's sentence and code. The BizzFlow title for `address_already_has_service` is now
+"Address already has TM services". Stored orders keep their old error until the next submit.
+
 # Current Feature: Malaysian sticky proxy for Unifi Order Entry
 
 ## Status

@@ -189,6 +189,43 @@ def test_an_empty_offer_grid_is_reported_as_unserviceable_not_a_bare_list():
     assert "not serviceable" in r["message"] or "no offers" in r["message"]
 
 
+def _run_empty_grid(message, in_iframe):
+    """Run select_plan on a grid with no rows and an Error dialog over it."""
+    import oe_feasibility
+    empty = GRID.replace('class="jqgrow"', 'class="jqnothing"')
+    dialog = DIALOG.replace("MESSAGE_TEXT", message).replace("TITLE_TEXT", "Error")
+    inner = empty + (dialog if in_iframe else "")
+
+    async def go(page, frame):
+        await page.set_content(
+            HOST.replace("FIXTURE_HTML", inner.replace("&", "&amp;").replace('"', "&quot;"))
+            + ("" if in_iframe else dialog))
+        before = oe_feasibility.OFFER_ROWS_TIMEOUT_MS
+        oe_feasibility.OFFER_ROWS_TIMEOUT_MS = 500
+        try:
+            return await select_plan(page.frame_locator("#myIframe"), {"name": PLAN}, page=page)
+        finally:
+            oe_feasibility.OFFER_ROWS_TIMEOUT_MS = before
+    return _run(go)
+
+
+@pytest.mark.parametrize("in_iframe", [True, False])
+def test_an_empty_grid_reports_the_portal_refusal_over_it(in_iframe):
+    """Order cmy78gvcj000307kw0at3chbk: the portal said the address already has
+    TM services, and the run reported "likely not serviceable" instead."""
+    message = ("This address already has TM services installed, "
+               "please try a different address.")
+    r = _run_empty_grid(message, in_iframe)
+    assert r["error"] == "address_already_has_service"
+    assert r["message"] == message
+    assert r["stage"] == "select_plan"
+
+
+def test_an_empty_grid_under_an_unknown_dialog_keeps_its_own_verdict():
+    r = _run_empty_grid("Please wait", True)
+    assert r["error"] == "no_offers_listed"
+
+
 def test_rows_that_arrive_late_are_still_found():
     """The grid element renders before its rows — the portal fills them by AJAX
     after the address OK. select_plan must wait for rows, not read an empty grid
