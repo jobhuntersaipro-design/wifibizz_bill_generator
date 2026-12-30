@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { toast } from "@/lib/toast";
 import { ChevronLeft, ChevronRight, ImagePlus, Trash2, X } from "lucide-react";
 import {
+  adminDeleteAllUmobileImages,
   adminDeleteUmobileImage,
   adminUploadUmobileImage,
   type UmobileImageView,
@@ -44,6 +45,7 @@ export function UmobileImages({ initialImages }: { initialImages: UmobileImageVi
   const [dragOver, setDragOver] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<UmobileImageView | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [confirmAll, setConfirmAll] = useState(false);
   const [preview, setPreview] = useState<UmobileImageView | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -121,6 +123,27 @@ export function UmobileImages({ initialImages }: { initialImages: UmobileImageVi
     setImages((list) => list.filter((image) => image.id !== id));
     setDeleteTarget(null);
     toast.success("Image removed.");
+  }
+
+  async function confirmDeleteAll() {
+    const ids = images.map((image) => image.id);
+    setDeleting(true);
+    try {
+      const res = await adminDeleteAllUmobileImages(ids);
+      if (!res.success) {
+        toast.error(res.error ?? "Delete failed.");
+        return;
+      }
+      setImages((list) => list.filter((image) => !ids.includes(image.id)));
+      setPage(1);
+      setConfirmAll(false);
+      const count = res.deleted ?? ids.length;
+      toast.success(`${count} image${count === 1 ? "" : "s"} deleted.`);
+    } catch {
+      toast.error("Delete failed. Reload the page to see which images remain.");
+    } finally {
+      setDeleting(false);
+    }
   }
 
   const doneCount = uploads.filter((u) => u.status === "done").length;
@@ -203,15 +226,28 @@ export function UmobileImages({ initialImages }: { initialImages: UmobileImageVi
         </div>
       )}
 
-      <div className="flex items-baseline justify-between">
+      <div className="flex items-center justify-between gap-3">
         <p className="text-[13px] font-medium text-ink tabular-nums">
           {images.length} image{images.length === 1 ? "" : "s"}
         </p>
-        {pages > 1 && (
-          <p className="text-[12px] text-ink-muted tabular-nums">
-            Page {current} of {pages}
-          </p>
-        )}
+        <div className="flex items-center gap-3">
+          {pages > 1 && (
+            <p className="text-[12px] text-ink-muted tabular-nums">
+              Page {current} of {pages}
+            </p>
+          )}
+          {images.length > 0 && (
+            <Button unstyled variant="destructive"
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmAll(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-[12px] font-medium text-danger hover:bg-red-50 disabled:opacity-60"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Delete all
+            </Button>
+          )}
+        </div>
       </div>
 
       {images.length === 0 ? (
@@ -347,6 +383,37 @@ export function UmobileImages({ initialImages }: { initialImages: UmobileImageVi
                 className="rounded-lg bg-danger px-3 py-2 text-[13px] font-medium text-white hover:bg-[#c8163a] disabled:opacity-60"
               >
                 {deleting ? "Deleting…" : "Delete image"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {confirmAll && (
+        <Dialog open onOpenChange={(open) => !open && !deleting && setConfirmAll(false)}>
+          <DialogContent showCloseButton={false} className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle className="text-[15px] font-semibold text-ink">
+                {images.length === 1 ? "Delete 1 image?" : `Delete all ${images.length} images?`}
+              </DialogTitle>
+            </DialogHeader>
+            <DialogDescription className="text-[13px] leading-relaxed text-ink-soft">
+              This deletes every image on all pages, not only this page. You cannot undo this.
+            </DialogDescription>
+            <DialogFooter>
+              <DialogClose
+                disabled={deleting}
+                className="rounded-lg border border-line px-3 py-2 text-[13px] font-medium text-ink-soft hover:bg-wash"
+              >
+                Cancel
+              </DialogClose>
+              <Button unstyled variant="destructive"
+                type="button"
+                disabled={deleting}
+                onClick={() => void confirmDeleteAll()}
+                className="rounded-lg bg-danger px-3 py-2 text-[13px] font-medium text-white hover:bg-[#c8163a] disabled:opacity-60"
+              >
+                {deleting ? "Deleting…" : `Delete ${images.length} image${images.length === 1 ? "" : "s"}`}
               </Button>
             </DialogFooter>
           </DialogContent>

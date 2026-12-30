@@ -130,3 +130,47 @@ export async function adminDeleteUmobileImage(id: string): Promise<{
   await prisma.umobileModemImage.delete({ where: { id: row.id } });
   return { success: true };
 }
+
+/**
+ * Deletes every image the admin confirmed, on all gallery pages.
+ *
+ * The caller sends the ids behind the count in the dialog. An image that another admin
+ * adds after the page loaded is not in that count, so it stays.
+ */
+export async function adminDeleteAllUmobileImages(ids: string[]): Promise<{
+  success: boolean;
+  error?: string;
+  deleted?: number;
+}> {
+  if (!(await verifyAdminSession())) {
+    return { success: false, error: "Unauthorized" };
+  }
+  if (!Array.isArray(ids) || ids.length === 0 || !ids.every((id) => typeof id === "string" && id)) {
+    return { success: false, error: "No images to delete." };
+  }
+
+  try {
+    const rows = await prisma.umobileModemImage.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, r2Key: true },
+    });
+    const files = await Promise.allSettled(
+      rows.filter((row) => !row.r2Key.includes("/pending-")).map((row) => deleteFromR2(row.r2Key)),
+    );
+    // Same rule as a single delete: a file that R2 refuses does not keep its row.
+    const failed = files.filter((file) => file.status === "rejected");
+    if (failed.length > 0) {
+      console.error(`adminDeleteAllUmobileImages r2: ${failed.length} failed`, failed[0].reason);
+    }
+    const { count } = await prisma.umobileModemImage.deleteMany({
+      where: { id: { in: rows.map((row) => row.id) } },
+    });
+    return { success: true, deleted: count };
+  } catch (error) {
+    console.error(
+      "adminDeleteAllUmobileImages error:",
+      error instanceof Error ? error.message : error,
+    );
+    return { success: false, error: "Delete failed. Try again." };
+  }
+}
