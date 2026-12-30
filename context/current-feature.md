@@ -1,3 +1,16 @@
+# Current Feature: Delete all Umobile images
+
+## Status
+
+IN REVIEW 2026-12-30. Vercel-only, no migration.
+
+## Notes
+
+Asked 2026-12-30. The admin Umobile Image page has a "Delete all" button. It deletes the images on all gallery pages,
+and it asks for confirmation with the image count first. The page sends the ids behind that count
+(`adminDeleteAllUmobileImages`), so an image that another admin adds later stays. A file that R2 does not delete is
+logged, and its row still goes, the same as a single delete.
+
 # Current Feature: Show "Address already has TM services" when the plan list is empty
 
 ## Status
